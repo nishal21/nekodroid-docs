@@ -8,7 +8,7 @@ description: "Upload a zImage and initrd to NekoDroid, boot the ARM kernel throu
 NekoDroid can boot a real compressed Linux zImage through an ATAG-compliant boot path. You upload a kernel and optional initramfs from the browser, the emulator sets up the machine tags, and then the ARM CPU begins executing kernel decompression code. This page walks through the upload process, explains what happens under the hood, and describes the current limitations.
 
 <Warning>
-  Linux boot support is experimental. The emulator can decompress the kernel and pass early init, but reaching a full shell or userspace is not guaranteed with every kernel image. Use a known-good goldfish zImage for the best results.
+  Linux boot support is experimental. A goldfish 3.4 zImage boots to a minimal test initramfs in the optional kernel trace test, but busybox, bionic and Android userspace do not run yet because Thumb-2 and VFP support are missing. Other kernel images may stop earlier. Use a known-good goldfish zImage for the best results.
 </Warning>
 
 <Steps>
@@ -41,14 +41,14 @@ NekoDroid can boot a real compressed Linux zImage through an ATAG-compliant boot
 
 When you click **BOOT LINUX**, the emulator performs the following setup based on the `boot_linux` Rust method:
 
-1. **Machine ID**: Writes `0x046F` (MACH_TYPE_GOLDFISH) into register `R1`
+1. **Machine ID**: Writes `0x5A1` (1441, MACH_TYPE_GOLDFISH) into register `R1`
 2. **ATAGS**: Builds an ATAG list at address `0x100` containing:
    - `ATAG_CORE`
    - `ATAG_MEM` with the full RAM size
    - `ATAG_INITRD2` if an initrd was provided (loaded at `0x00800000`)
    - `ATAG_CMDLINE` with `console=ttyS0 earlyprintk keep_bootcon root=/dev/ram0 rdinit=/bin/sh`
 3. **CPU state**: Sets `R0 = 0`, `R1 = machine_id`, `R2 = 0x100` (ATAG pointer), and `PC = 0x10000` (the zImage load address)
-4. **MMU**: The emulator creates a soft identity mapping so the kernel can enable the MMU without crashing on out-of-range page-table bases
+4. **MMU**: When a page-table base points outside RAM, or a translation fault hits an in-RAM address while the kernel still runs below `0xC0000000` (and not in User mode), the emulator falls back to an identity mapping so early boot can enable the MMU. After that, translation faults raise real prefetch and data aborts.
 
 After setup, you must click **Run** to start execution. The CPU decompresses the kernel (you may see `Uncompressing Linux...` in the console from earlyprintk) and eventually jumps to the decompressed kernel entry.
 
@@ -59,6 +59,8 @@ After setup, you must click **Run** to start execution. The CPU decompresses the
 | `Uncompressing Linux...` | The zImage self-extractor is running and decompressing the kernel into RAM at `0x8000`. |
 | `done, booting the kernel.` | Decompression succeeded. The CPU is about to enter the real kernel `stext`. |
 | UART silence after decompress | The kernel has passed early init but may be initializing devices or page tables before printing again. |
+| `Freeing init memory` | The kernel finished init and is about to start the initramfs `/init`. |
+| `Hello from nekodroid userspace!` | The test initramfs `/init` ran in User mode and printed through `write(2)`. Only the kernel trace test supplies this initramfs. |
 | `CPU halted` | The kernel hit an unimplemented path, a data abort, or a deliberate `B .` loop (for example, `__error_p`). |
 
 ## Optional smoke tests
@@ -77,7 +79,18 @@ cargo test --lib test_optional_goldfish_inflate_diag -- --nocapture
 
 # Assert the CPU does not get stuck in the __error_p stub
 cargo test --lib test_optional_goldfish_post_decompress -- --nocapture
+
+# Boot to userspace and assert the initramfs greeting (use --release)
+cargo test --lib --release test_optional_goldfish_kernel_trace -- --nocapture
 ```
+
+The kernel trace test boots the zImage with a built-in initramfs whose `/init` prints `Hello from nekodroid userspace!`, and fails if that line never reaches the console. A goldfish 3.4.67 kernel takes about 42 million guest instructions to get there. The test writes the console output to `target/goldfish_uart.txt` and the kernel log buffer to `target/goldfish_log_buf.txt`. These environment variables tune its diagnostics:
+
+| Variable | Effect |
+| --- | --- |
+| `NEKO_TRACE_BATCHES` | Number of 500,000-instruction batches to run after decompression (default `300`). |
+| `NEKO_TRACE_FIND` | Comma-separated strings to search for in the first 8 MB of physical RAM, for example `ttyGF,ttyS`. |
+| `NEKO_TRACE_DUMP` | Comma-separated `0xVA:count` ranges to dump as raw words with disassembly, for example `0xc01dc4a0:32`. |
 
 These tests use 256 MB RAM and a Cortex-A9 MIDR (`0x410FC090`) so the kernel `__lookup_processor_type` path succeeds.
 
@@ -89,11 +102,15 @@ These tests use 256 MB RAM and a Cortex-A9 MIDR (`0x410FC090`) so the kernel `__
   </Accordion>
 
   <Accordion title="MMU behavior">
-    The emulator implements a short-descriptor MMU (sections and coarse L2 tables) with CP15 register access. If a kernel sets up page tables outside RAM, the emulator falls back to a soft identity mapping to avoid translation faults, but this is a best-effort workaround, not full Linux MMU compliance.
+    The emulator implements a short-descriptor MMU with the TTBR0/TTBR1 split (`TTBCR.N`), sections, supersections, large and small pages, and execute-never small pages. The walk does not check access permissions. Translation faults raise prefetch aborts (`IFSR`/`IFAR`) and data aborts (`DFSR`/`DFAR`). The early-boot identity fallback described above is a best-effort workaround, not full Linux MMU compliance.
   </Accordion>
 
   <Accordion title="Device drivers">
-    Many standard Linux devices (block layer, networking, real-time clock) are stubbed or missing. The kernel may boot far enough to initialize the UART and timer, but mounting a root filesystem or bringing up `eth0` will fail unless the driver matches a stubbed goldfish device.
+    The goldfish platform bus announces only `goldfish_tty`. The goldfish interrupt controller and timer are emulated, but goldfish RTC, events, framebuffer, audio, NAND and pipe devices are not on the bus yet, and block devices and networking are missing. Without a root image, a 3.4 kernel can log a Yaffs Oops: that is a bug in the 3.4 kernel itself, not an emulation fault.
+  </Accordion>
+
+  <Accordion title="Instruction set">
+    Thumb-2 32-bit instructions are not implemented yet, and Android userland is built as Thumb-2. VFP and NEON (`cp10`/`cp11`) are missing, so the kernel reports VFP "architecture 0". Parallel add and subtract instructions such as `UADD8` and `SEL` raise Undefined.
   </Accordion>
 
   <Accordion title="Performance">

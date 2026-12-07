@@ -105,18 +105,72 @@ Accessible via MRC/MCR. Only these registers are implemented:
 
 | CRn | CRm | opc1 | opc2 | Name | Reset value |
 | --- | --- | --- | --- | --- | --- |
-| 0 | 0 | 0 | 0 | `MIDR` | `0x410FC090` |
+| 0 | 0 | 0 | 0 | `MIDR` | `0x410FC090` (Cortex-A9) |
+| 0 | 0 | 0 | 1 | `CTR` | `0x83338003` (read-only) |
+| 0 | 0 | 0 | 5 | `MPIDR` | `0x80000000` (read-only) |
+| 0 | 1 to 2 | 0 | 0 to 7 | `ID_PFR*`, `ID_DFR0`, `ID_MMFR*`, `ID_ISAR*` | Cortex-A9 feature IDs (read-only) |
+| 0 | 0 | 2 | 0 | `CSSELR` | `0x00000000` |
 | 1 | 0 | 0 | 0 | `SCTLR` | `0x00000C12` |
+| 1 | 0 | 0 | 1 | `ACTLR` | `0x00000000` |
+| 1 | 0 | 0 | 2 | `CPACR` | `0x00000000` |
 | 2 | 0 | 0 | 0 | `TTBR0` | `0x00000000` |
+| 2 | 0 | 0 | 1 | `TTBR1` | `0x00000000` |
+| 2 | 0 | 0 | 2 | `TTBCR` | `0x00000000` (only bits 0 to 2 stored) |
 | 3 | 0 | 0 | 0 | `DACR` | `0x00000000` |
 | 5 | 0 | 0 | 0 | `DFSR` | `0x00000000` |
+| 5 | 0 | 0 | 1 | `IFSR` | `0x00000000` |
 | 6 | 0 | 0 | 0 | `DFAR` | `0x00000000` |
+| 6 | 0 | 0 | 2 | `IFAR` | `0x00000000` |
+| 10 | 2 | 0 | 0 | `PRRR` | `0x00000000` |
+| 10 | 2 | 0 | 1 | `NMRR` | `0x00000000` |
+| 12 | 0 | 0 | 0 | `VBAR` | `0x00000000` (low 5 bits cleared on write) |
+| 13 | 0 | 0 | 1 | `CONTEXTIDR` | `0x00000000` |
+| 13 | 0 | 0 | 2 to 4 | `TPIDRURW`, `TPIDRURO`, `TPIDRPRW` | `0x00000000` |
 
 CP15 c7 and c8 maintenance operations are no-ops. Unimplemented reads return `0` and log a warning to the browser console. Unimplemented writes log a warning.
 
 ## Android Goldfish MMIO stubs
 
-These exist for future Android kernel work. Most are minimal stubs.
+These exist for Android kernel work. The goldfish interrupt controller, platform bus, TTY and timer are enough for a goldfish 3.4 kernel to reach userspace (see [Boot Linux](/guides/boot-linux)). Most other devices are minimal stubs.
+
+### Goldfish PIC (`0xFF000000`)
+
+32 level-triggered interrupt lines. The CPU IRQ input is the PL190 VIC output OR any pending, enabled PIC line.
+
+| Offset | Name | R/W | Behavior |
+| --- | --- | --- | --- |
+| `0x00` | `STATUS` | R | Number of pending, enabled lines. |
+| `0x04` | `NUMBER` | R | Lowest pending, enabled line number, or `0` if none. |
+| `0x08` | `DISABLE_ALL` | W | Disable every line. |
+| `0x0C` | `DISABLE` | W | Disable the line number written. |
+| `0x10` | `ENABLE` | W | Enable the line number written. |
+
+### Goldfish platform bus (`0xFF001000`)
+
+Linux enumerates goldfish devices from this bus at boot. It raises IRQ 1 while devices remain to announce, and announces one device: `goldfish_tty` (base `0xFF002000`, size 4 KiB, IRQ 4). Operation codes read from `OP` are `0` (done) and `8` (add device).
+
+| Offset | Name | R/W | Behavior |
+| --- | --- | --- | --- |
+| `0x00` | `OP` | R/W | Write `0` to start enumeration. Read to get the next operation. |
+| `0x04` | `GET_NAME` | W | Copy the current device name to the kernel virtual address written. |
+| `0x08` | `NAME_LEN` | R | Length of the current device name. |
+| `0x0C` | `ID` | R | Current device ID. |
+| `0x10` | `IO_BASE` | R | Current device MMIO base. |
+| `0x14` | `IO_SIZE` | R | Current device MMIO size. |
+| `0x18` | `IRQ` | R | Current device IRQ. |
+| `0x1C` | `IRQ_COUNT` | R | Current device IRQ count. |
+
+### Goldfish timer (`0xFF003000`)
+
+Virtual nanosecond clock that advances 10 ns per executed instruction, with a one-shot alarm on IRQ 3.
+
+| Offset | Name | R/W | Behavior |
+| --- | --- | --- | --- |
+| `0x00` | `TIME_LOW` | R | Low 32 bits of the clock. Reading latches the high 32 bits. |
+| `0x04` | `TIME_HIGH` | R | High 32 bits latched by the last `TIME_LOW` read. |
+| `0x08` | `ALARM_LOW` | W | Low 32 bits of the alarm. Writing arms it, or raises IRQ 3 at once if the time has passed. |
+| `0x0C` | `ALARM_HIGH` | W | High 32 bits of the alarm. Write before `ALARM_LOW`. |
+| `0x10` | `CLEAR_INTERRUPT` | W | Clear IRQ 3. |
 
 ### Goldfish TTY (`0xFF002000`)
 
@@ -129,7 +183,7 @@ These exist for future Android kernel work. Most are minimal stubs.
 | `0x14` | `DATA_LEN` | R/W | Buffer length in bytes. |
 | `0x20` | `VERSION` | R | Stub. Returns `0`. |
 
-### Binder IPC (`0x0A000000`)
+### Binder IPC (`0x1A000000`)
 
 Simplified MMIO interface. Not a full ioctl driver.
 

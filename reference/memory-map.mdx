@@ -14,18 +14,21 @@ NekoDroid maps the ARMv7 address space into a flat, byte-addressable layout. Thi
 | RAM | `0x00000000` | configurable, default 512 MiB, max 4096 MiB | Main system memory |
 | VRAM | `0x04000000` | 1,920,000 bytes | 800x600 RGBA framebuffer |
 | Custom MMIO | `0x10000000` | 32 bytes | UART, input, timer, audio |
-| Binder IPC | `0x0A000000` | 1 MiB | Android Binder driver stub |
 | VersatilePB window | `0x10100000` | 1 MiB | Board-specific peripherals |
 | Goldfish RTC | `0x10101000` | 4 KiB | Real-time clock |
 | PL190 VIC | `0x10140000` | 4 KiB | Vectored Interrupt Controller |
 | SP804 Timer | `0x101E2000` | 32 bytes | Dual timer module |
 | PL011 UART0 | `0x101F1000` | 4 KiB | Serial console for Linux earlyprintk |
+| Binder IPC | `0x1A000000` | 1 MiB | Android Binder driver stub |
 | ASHMEM | `0x1B000000` | 64 KiB | Anonymous shared memory stub |
 | MMC | `0x1C000000` | 64 KiB | SD/MMC card interface |
 | Goldfish Pipe | `0x1D000000` | 1 MiB | Host-guest communication |
 | Android Logger | `0x1E000000` | 64 KiB | Logcat interface |
 | Goldfish FB | `0x1F000000` | 16 MiB | Framebuffer config |
+| Goldfish PIC | `0xFF000000` | 4 KiB | Goldfish interrupt controller |
+| Goldfish platform bus | `0xFF001000` | 4 KiB | Device enumeration for Linux |
 | Goldfish TTY | `0xFF002000` | 4 KiB | Earlyprintk console |
+| Goldfish timer | `0xFF003000` | 4 KiB | Nanosecond clock and alarm |
 
 Writes to unmapped addresses are silently ignored. Reads return `0`.
 

@@ -179,7 +179,7 @@ load_rom(bytes);
 
 ### `boot_linux_kernel(kernel_bytes: Uint8Array, initrd_bytes: Uint8Array): boolean`
 
-Prepares ATAG-based Linux boot with machine type `0x046F` (Goldfish). Pass empty `Uint8Array` to skip initramfs. Resets cycle counter. Returns `false` if CPU is uninitialized.
+Prepares ATAG-based Linux boot with machine type `0x5A1` (Goldfish). Pass empty `Uint8Array` to skip initramfs. Resets cycle counter. Returns `false` if CPU is uninitialized.
 
 ```typescript
 boot_linux_kernel(kernel, new Uint8Array());
@@ -189,7 +189,7 @@ After calling this, keep running `run_batch()` to execute the kernel. Linux boot
 
 ### `boot_android(kernel_bytes, system_img, ramdisk_img, apk_bytes): boolean`
 
-Also experimental and separate from the APK HLE runner. If `system_img` is non-empty, it is attached as the MMC card. Boots with machine type `0x046F` and `ramdisk_img` as optional initrd. If `apk_bytes` is non-empty, only its size is logged; auto-launch is not implemented. Returns `false` if CPU is uninitialized.
+Also experimental and separate from the APK HLE runner. If `system_img` is non-empty, it is attached as the MMC card. Boots with machine type `0x5A1` and `ramdisk_img` as optional initrd. If `apk_bytes` is non-empty, only its size is logged; auto-launch is not implemented. Returns `false` if CPU is uninitialized.
 
 ### `mount_system_image(image_bytes: Uint8Array): boolean`
 
