@@ -77,23 +77,23 @@ Choose either path below to confirm the emulator is working.
       </Step>
     </Steps>
   </Tab>
-  <Tab title="hello.apk fixture">
-    The `testdata/hello.apk` file is a minimal APK fixture for the HLE Dalvik runtime.
+  <Tab title="counter.apk">
+    The `testdata/apks/counter.apk` file is a small Android app built with the Android SDK. It runs in the APK player.
 
     <Steps>
       <Step title="Load the APK">
-        1. In the UI, scroll to the **APK (HLE DEX)** section.
-        2. Click **Load APK** and select `testdata/hello.apk` from your local filesystem.
+        1. In the UI, scroll to the **APK PLAYER** section.
+        2. Click **Load APK** and select `testdata/apks/counter.apk` from your local filesystem.
       </Step>
-      <Step title="Run the APK">
-        Click **Run APK (HLE)**. The emulator launches the Dalvik VM, runs up to 50,000 steps, and switches the display to VRAM mode.
+      <Step title="Use the app">
+        The canvas is replaced by a phone frame titled **Neko Counter**. Click **Tap +1** to increase the count, or **Open stats** to open a second activity. Click **Back** to return.
       </Step>
       <Step title="View output">
-        The logcat panel shows `Hello from NekoDroid`. The display switches to VRAM automatically.
+        The logcat panel shows lines such as `D/Counter: onCreate done, fib(20)=6765`.
       </Step>
     </Steps>
 
-    To regenerate the fixture from source, run `cargo test --lib write_fixtures_to_testdata`.
+    To rebuild the APK from source, see [Build test APK](/android/build-test-apk).
   </Tab>
 </Tabs>
 

@@ -20,9 +20,9 @@ The Wasm module keeps two independent pieces of global state:
 | State | Created by | Used by |
 | --- | --- | --- |
 | ARM CPU + MMU + RAM | `init_emulator()` | CPU control, program loading, VRAM, input, audio, Linux boot, Android logger |
-| APK HLE session | `load_apk()` | `launch_apk`, Dalvik stepping, `get_dalvik_logs`, `dalvik_touch` |
+| APK player session | `load_apk()` | `launch_apk`, `apk_ui`, `apk_click` and the other event exports, `get_dalvik_logs` |
 
-Functions that need the ARM CPU return `false`, `0`, or empty values when it is not initialized. APK functions work without the ARM CPU, except `blit_dalvik_text_to_vram()` which needs both.
+Functions that need the ARM CPU return `false`, `0`, or empty values when it is not initialized. APK player functions work without the ARM CPU, except `blit_dalvik_text_to_vram()` which needs both.
 
 ## Quick reference: free functions
 
@@ -52,9 +52,15 @@ Functions that need the ARM CPU return `false`, `0`, or empty values when it is 
 | `launch_apk()` | `boolean` | `false` |
 | `step_dalvik()` | `boolean` | `false` |
 | `run_dalvik_batch(count)` | `number` | `0` |
+| `apk_ui()` | `string` (JSON) | `{"root":null}` |
+| `apk_click(handle)` | `string` (JSON) | `{"error":"no APK loaded"}` |
+| `apk_input(handle, text)` | `string` (JSON) | `{"error":"no APK loaded"}` |
+| `apk_back()` | `string` (JSON) | `{"error":"no APK loaded"}` |
+| `apk_dialog(obj, which, item)` | `string` (JSON) | `{"error":"no APK loaded"}` |
+| `apk_asset(path)` | `Uint8Array` | Empty array |
 | `get_dalvik_logs()` | `string` | `""` |
 | `blit_dalvik_text_to_vram()` | `boolean` | `false` if no text or no CPU |
-| `dalvik_touch(x, y, is_down)` | `void` | No-op |
+| `dalvik_touch(x, y, is_down)` | `void` | Always a no-op |
 | `get_android_logs()` | `string` | `"Android logger not available (CPU not initialized)"` |
 | `clear_android_logs()` | `void` | No-op |
 
@@ -250,81 +256,111 @@ if (ctrl & 1) {
 
 These expose register values, not samples. The host drives a Web Audio oscillator.
 
-## APK HLE runtime
+## APK player
 
-The APK path parses the ZIP, reads `classes.dex`, and interprets Dalvik bytecode with stubbed framework calls. It is not ART and does not boot Android.
+The APK player parses the ZIP, loads its DEX files, binary manifest, and resources, and interprets Dalvik bytecode with HLE framework implementations. It is not ART and does not boot Android. See [Supported APKs](/android/supported-apks) for coverage and limits.
 
 ### `load_apk(apk_bytes: Uint8Array): boolean`
 
-Creates a new HLE session, replacing any previous one. Rejects files over 32 MiB (33554432 bytes), files without a `PK` header, files without `classes.dex`, or unparseable DEX. Returns `false` and logs the reason.
+Creates a new session, replacing any previous one. Returns `false` and logs `APK load failed: <reason>` for files over 32 MiB (33554432 bytes), files without a `PK` header, files without a DEX file or manifest, a manifest that is not binary XML, or a manifest with no launcher activity.
 
 ### `get_apk_info(): string`
 
-Returns JSON describing the session.
+Returns JSON describing the loaded APK.
 
 ```json
 {
-  "package": "com.nekodroid",
-  "activity": "Lcom/nekodroid/Hello;",
-  "apk_size": 821,
-  "classes": 1,
-  "halted": false,
-  "steps": 0,
-  "logs": 0
+  "package": "com.neko.counter",
+  "label": "Neko Counter",
+  "activity": "com.neko.counter.MainActivity",
+  "classes": 17
 }
 ```
 
 | Field | Source |
 | --- | --- |
-| `package` | `AndroidManifest.xml` when readable, else guessed from first DEX class, else `"unknown"` |
-| `activity` | Launcher activity descriptor, or `""` |
-| `apk_size` | Size in bytes |
-| `classes` | Number of classes in `classes.dex` |
-| `halted / steps / logs` | VM halt flag, executed instructions, log line count |
+| `package` | Package name from the manifest |
+| `label` | Application label from the manifest |
+| `activity` | Launcher activity class |
+| `classes` | Number of classes loaded from the DEX files, not counting bundled AndroidX, Kotlin, and Play classes |
 
 ### `launch_apk(): boolean`
 
-Picks the entry class (launcher activity, else first DEX class) and pushes a call frame. Prefers `main(String[])` with a null argument; falls back to `onCreate` on a new instance. Returns `false` if no APK is loaded or neither method exists. Does not run bytecode itself.
+Starts the launcher activity, runs its lifecycle methods, and processes queued work such as activity starts. Returns `false` if no APK is loaded or the activity failed before it had a view. If `onCreate` throws after `setContentView`, it returns `true` and the error appears in `apk_ui()`.
 
 ### `step_dalvik(): boolean`
 
-Executes one Dalvik instruction. Returns `false` when the VM halts, no APK is loaded, or the instruction raised an error.
+Processes one queued event (an activity start, an activity finish, or a due timer). Returns `false` when nothing is queued, no APK is loaded, or the event failed.
 
 ### `run_dalvik_batch(count: number): number`
 
-Executes up to `count` instructions and returns how many ran. If the batch hits an error (including unimplemented opcode), the VM halts and this returns `0` even if some instructions already ran. Use `get_apk_info()` to read the real `steps` and `halted` values.
+Processes all queued events and returns how many Dalvik instructions ran. The `count` argument is ignored. Returns `0` if no APK is loaded or an event failed.
+
+### `apk_ui(): string`
+
+Returns the foreground activity's screen as JSON.
+
+| Field | Contents |
+| --- | --- |
+| `package` / `label` | Package name and application label |
+| `title` / `activity` | Title and class of the foreground activity |
+| `stack` | Number of open activities |
+| `root` | View tree, or `null` when there is no content view |
+| `toasts` | Toast messages shown so far |
+| `dialogs` | Open dialogs, each with `obj`, `title`, `message`, `buttons` (`which` and `label`), `items`, and an optional custom `view` |
+| `error` | Launch error message, or `null` |
+
+Each view node has a handle `h`, a kind `k` (for example `linear`, `text`, `button`, `edit`, `check`, `image`, or `web`), width `w` and height `ht`, and child nodes in `c`. Depending on the kind it also carries text, colors, padding, margins, visibility, and an image path you can read with `apk_asset`.
+
+### `apk_click(handle: number): string`
+
+Sends a click to the view with handle `h` from `apk_ui()`. Checkboxes, switches, and radio buttons toggle. Returns the new UI JSON, or `{"error":"..."}` if the click handler threw.
+
+### `apk_input(handle: number, text: string): string`
+
+Replaces a text field's contents and notifies its text watchers. Returns the new UI JSON or an error object.
+
+### `apk_back(): string`
+
+Finishes the foreground activity, like pressing **Back**. Returns the new UI JSON or an error object.
+
+### `apk_dialog(obj: number, which: number, item: number): string`
+
+Acts on the dialog `obj` from `apk_ui().dialogs`. Pass `item` >= 0 to pick a list row. Otherwise pass `item` = `-1` and the button's `which` value. Returns the new UI JSON or an error object.
+
+### `apk_asset(path: string): Uint8Array`
+
+Returns the bytes of a file inside the loaded APK, such as a drawable referenced by a view node. Returns an empty array if the file does not exist.
 
 ### `get_dalvik_logs(): string`
 
-HLE log lines joined with `\n`. Formats:
-
-| Source | Format |
-| --- | --- |
-| `android.util.Log.*(tag, msg)` | `[tag] msg` |
-| `PrintStream.println(msg)` | `msg` |
-| `nekodroid.Hle.println(msg)` | `msg` |
-| `nekodroid.Hle.printInt(n)` | `n` |
-| `TextView.setText(text)` | `TextView: text` |
+Session log lines joined with `\n`, in `level/tag: message` form. For example, `Log.d("Counter", "ready")` produces `D/Counter: ready`. Toasts are also logged with the `Toast` tag, and the APK player logs its own warnings with the `nekodroid` tag.
 
 ### `blit_dalvik_text_to_vram(): boolean`
 
-Fills VRAM with a dark background and draws the session's canvas text as 8x8 placeholder glyph blocks, one per character. This is a visual indicator, not a readable font. Returns `false` if there is no text or the CPU is uninitialized.
+Fills VRAM with a dark background and draws the text of the current view tree as 8x8 placeholder glyph blocks, one per character. This is a visual indicator, not a readable font. Returns `false` if there is no text or the CPU is uninitialized. The web UI no longer calls it.
 
 ### `dalvik_touch(x: number, y: number, is_down: boolean): void`
 
-Stores touch state in the HLE host. Bytecode reads it through stubbed `getLastTouchX()`, `getLastTouchY()`, and `isTouchDown()`. No effect without a loaded APK.
+Kept for compatibility. It has no effect. Use `apk_click` to interact with views.
 
-### Full APK run sequence
+### Full APK session
 
 ```typescript
 const bytes = new Uint8Array(await file.arrayBuffer());
 if (load_apk(bytes)) {
   console.log(get_apk_info());
-  if (launch_apk()) {
-    const steps = run_dalvik_batch(50_000);
-    blit_dalvik_text_to_vram();
-    console.log(get_dalvik_logs()); // "Hello from NekoDroid" for hello.apk
-  }
+  launch_apk();
+  let ui = JSON.parse(apk_ui());
+  if (ui.error) console.warn(ui.error);
+
+  // Click the first button in the view tree
+  const firstButton = (n) =>
+    n.k === 'button' ? n : (n.c ?? []).map(firstButton).find(Boolean);
+  const button = ui.root && firstButton(ui.root);
+  if (button) ui = JSON.parse(apk_click(button.h));
+
+  console.log(get_dalvik_logs());
 }
 ```
 

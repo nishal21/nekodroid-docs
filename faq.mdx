@@ -13,7 +13,7 @@ NekoDroid emulates an ARMv7-era CPU core, including ARM and Thumb modes, plus Ve
 
 ## Can it run Play Store APKs?
 
-No. NekoDroid includes a constrained high-level emulation (HLE) Dalvik runner that parses `classes.dex` and interprets a subset of Dalvik opcodes with stubbed framework methods. It does not boot Android, run ART, or execute native libraries (JNI). Most real-world APKs need multidex, Binder, Google Play Services, or native code, which are outside the current scope.
+Not in general. NekoDroid's APK player uses high-level emulation (HLE): it interprets Dalvik bytecode and implements a subset of the Android framework, such as common widgets, resources, intents, toasts, and dialogs. It does not boot Android, run ART, or execute native libraries (JNI). Apps that need Jetpack Compose, native code, or real Google Play Services behavior do not work.
 
 For APKs that work today, see [Supported APKs](/android/supported-apks).
 
@@ -55,28 +55,24 @@ Open `http://localhost:5173` in your browser.
 
 ## How do I run an APK?
 
-1. Build Wasm and start `npm run dev`
+1. Build Wasm with `npm run build:wasm` and start `npm run dev`
 2. In the UI, click **Load APK** and choose an APK file
-3. Click **Run APK (HLE)**
-4. Check the logcat panel and VRAM mode for output
+3. Use the app in the phone frame that replaces the canvas
+4. Check the logcat panel for log output
 
-The success signal for the bundled `testdata/hello.apk` is the log line `Hello from NekoDroid`.
+Try `testdata/apks/counter.apk` first. Its phone frame shows a counter with a **Tap +1** button.
 
 ## What opcodes does the Dalvik interpreter support?
 
-It supports a minimal viable set, including `move`, `const/4`, `const/16`, `const-string`, `return`, `goto`, `if-*`, `invoke-*`, `new-instance`, array operations, and integer arithmetic. The full checklist is in `docs/OPCODE_MVP.md` in the repository.
-
-## What happens with unsupported opcodes?
-
-The interpreter logs the unsupported opcode hex value and program counter, sets the VM state to halted, and returns an error. The wrapper functions in the Wasm API swallow the error and return a default value so the UI does not crash.
+The APK player covers the standard Dalvik instruction set, including long and floating-point arithmetic, fields, switches, and exceptions. `invoke-polymorphic` and `invoke-custom` throw `UnsupportedOperationException`. See [Dalvik opcodes](/reference/dalvik-opcodes).
 
 ## What happens with unknown native or framework methods?
 
-If `try_invoke` does not recognize a method, it returns `None` and the interpreter attempts to run DEX code. For stubbed framework methods that are recognized but intentionally empty, the stub returns `0` (as an `Int` Value).
+The call returns a dummy value (zero, `null`, an empty string, or an empty collection), and the log shows `W/nekodroid: unsupported API stubbed: <class>.<method>` once per method. Native (JNI) code never runs.
 
-## How does the VRAM text blit work?
+## How does the APK screen get drawn?
 
-When an APK calls stubbed text-drawing hooks, the HLE runtime accumulates text lines. Calling `blit_dalvik_text_to_vram()` copies the accumulated text into the emulator's RGBA framebuffer at `0x04000000` so it appears on the canvas. The text is rendered using procedural glyph placeholders, not a real font. The UI can auto-switch to VRAM render mode when running an APK.
+`apk_ui()` returns the foreground activity's view tree as JSON. The web UI renders it as HTML inside a phone frame and sends clicks back with `apk_click()`. See the [Wasm API](/reference/wasm-api#apk-player).
 
 ## Can I load custom ARM binaries?
 

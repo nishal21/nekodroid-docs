@@ -5,167 +5,86 @@ sidebarTitle: "Run an APK"
 description: "Load and run Android APKs in NekoDroid's browser HLE runner. Covers UI steps, Wasm API, touch forwarding, VRAM text drawing, and log output."
 ---
 
-NekoDroid can run minimal Android APKs inside the browser using a constrained HLE Dalvik runner. This page walks you through loading a fixture APK in the web UI, then shows how to control the same pipeline from JavaScript with the Wasm API.
+NekoDroid runs APKs in the browser with its APK player, a high-level emulation (HLE) runtime that interprets Dalvik bytecode and implements a subset of the Android framework in Rust. This page walks you through opening an APK in the web UI, then shows how to drive the same session from JavaScript with the Wasm API.
 
-## Run a fixture APK in the browser
+<Note>
+  The APK player is not a full Android system image. It covers common widgets, resources, intents, toasts, dialogs, and handlers. See [Supported APKs](/android/supported-apks) for what works and what does not.
+</Note>
 
-These steps assume the NekoDroid dev server is running (`npm run dev`) and the debug panel is visible.
+## Open an APK in the browser
+
+These steps assume you rebuilt the Wasm module with `npm run build:wasm` and started the dev server with `npm run dev`.
 
 ### 1) Load the APK
 
-Click **Load APK** in the APK upload section and select a file. The UI calls `load_apk()` and logs a result like:
+In the **APK PLAYER** section, click **Load APK** and select a file. You can also drop an APK file onto the phone frame once it is visible. Try one of the test APKs in the repository:
 
-```text
-APK loaded: 821 bytes, package=com.nekodroid, classes=1
-```
+- `testdata/apks/counter.apk`: a counter with buttons, a text field, a checkbox, a toast, and a second activity
+- `testdata/apks/world.apk`: an `AppCompatActivity` that hosts a fragment
 
 Files larger than 32 MiB are rejected by both the web UI and `load_apk()`.
 
-### 2) Inspect the APK info
+### 2) Use the app
 
-After loading, the UI calls `get_apk_info()` and logs JSON such as:
+Loading an APK also launches it. The canvas is replaced by a phone frame that shows the app's title and its current view tree. You do not need to click **Run APK (HLE)** after loading.
 
-```json
-{"package":"com.nekodroid","activity":"Lcom/nekodroid/Hello;","apk_size":821,"classes":1,"halted":false,"steps":0,"logs":0}
-```
+- Click buttons, checkboxes, switches, and other clickable views to send clicks to the app.
+- Type into a text field and leave it to send the new text to the app.
+- Click **Back** at the top of the phone frame to finish the foreground activity.
+- The latest toast appears at the bottom of the phone frame. Dialogs appear as cards with their buttons and list items.
 
-### 3) Launch the HLE session
+### 3) Read log output
 
-Click **Run APK (HLE)**. The UI performs:
-
-```js
-launch_apk();
-const steps = run_dalvik_batch(50_000);
-blit_dalvik_text_to_vram();
-```
-
-The render mode auto-switches to VRAM so the emulated screen shows any text the APK drew.
-
-### 4) Read log output
-
-The `apk-logcat` panel in the debug UI shows HLE output. For the built-in hello fixture the logs contain:
+The `apk-logcat` panel under the APK buttons shows the session's log lines in `level/tag: message` form. For `counter.apk`, the first lines include:
 
 ```text
-Hello from NekoDroid
+D/Counter: onCreate done, fib(20)=6765
 ```
 
-The arithmetic fixture logs `5`. If the panel shows `(no HLE logs)`, the APK either did not call a logging stub or halted before producing output.
+The system log also shows the `get_apk_info()` JSON for the APK, with its package, app label, launcher activity, and class count.
 
-### 5) Touch interaction
+### 4) When something fails
 
-Click or drag on the canvas to forward touch events into the HLE runtime. Touch down and move set `touch_down=true` and update last coordinates. Touch release is deferred by one frame so the VM sees at least one full frame of press.
+- If the APK calls a framework method that NekoDroid does not implement, the log shows a `W/nekodroid: unsupported API stubbed: ...` line and the call returns a dummy value.
+- If `onCreate` throws after `setContentView`, the phone frame keeps the screen and shows the error as a banner above whatever views exist.
+- If the activity fails before it has a view, the system log shows `Launch failed for <file name>`.
 
-## How the APK pipeline works
+## How the APK player works
 
-Internally, loading and execution follows this order in Rust:
+1. `load_apk` reads every `classes*.dex` file, the binary `AndroidManifest.xml`, and `resources.arsc` from the ZIP.
+2. The launcher activity comes from the manifest's `MAIN` and `LAUNCHER` intent filter.
+3. `launch_apk` creates the activity and runs its lifecycle methods. Layouts inflate from the APK's binary XML resources.
+4. App bytecode runs in a Dalvik interpreter. Framework calls (`android.*`, `java.*`, and bundled AndroidX classes) go to Rust implementations instead of bytecode.
+5. `apk_ui` returns the current view tree, toasts, and dialogs as JSON. The web UI renders that JSON as HTML inside the phone frame.
 
-1. `load_apk_bytes` scans the ZIP for `classes.dex` and optionally `AndroidManifest.xml`.
-2. The DEX is parsed into string, type, prototype, method, and class tables.
-3. `launch_apk` detects the entry point, preferring `static main(String[])` then `onCreate`.
-4. The register-based Dalvik interpreter steps one instruction at a time.
-5. `invoke-*` instructions are intercepted by HLE stubs instead of invoking real Android services.
-6. Text output is collected in a log buffer. `blit_dalvik_text_to_vram` draws `canvas_text` into video memory so the screen shows it.
+## Wasm API for APK sessions
 
-## Wasm API for APK execution
-
-You can drive the flow entirely from JavaScript instead of using the UI buttons.
-
-### load_apk(apk_bytes): boolean
-
-Load an APK into the HLE runtime. Returns `false` if the file is over 32 MiB or parsing fails.
+You can drive a session from JavaScript instead of using the UI buttons. The [Wasm API reference](/reference/wasm-api#apk-player) lists every export.
 
 ```js
-const bytes = new Uint8Array(
-  await fetch('/hello.apk').then(r => r.arrayBuffer())
-);
-const ok = load_apk(bytes);
-```
-
-### get_apk_info(): string
-
-Return a JSON string with package, activity, APK size, class count, halt state, step count, and log count.
-
-```js
-const info = JSON.parse(get_apk_info());
-console.log(info.package, info.classes);
-```
-
-### launch_apk(): boolean
-
-Find the entry method (`main` or `onCreate`) and push the initial VM frame. Return `false` if no APK is loaded or no entry method exists.
-
-```js
-if (!launch_apk()) {
-  throw new Error('No valid entry point');
-}
-```
-
-### run_dalvik_batch(count): number
-
-Run at most `count` Dalvik instructions and return how many actually executed. The VM halts when `return-void` or `return` empties the call stack, or when an unimplemented opcode is hit. When an unimplemented opcode is encountered, the VM halts and this call returns `0`. The halt reason (`unimplemented opcode 0xNN at pc=N`) is stored internally but not added to the logs.
-
-```js
-const executed = run_dalvik_batch(50_000);
-console.log(`Executed ${executed} Dalvik steps`);
-```
-
-### get_dalvik_logs(): string
-
-Return all log lines collected by the HLE host, joined by newlines.
-
-```js
-const logs = get_dalvik_logs();
-if (logs.includes('Hello from NekoDroid')) {
-  console.log('fixture passed');
-}
-```
-
-### blit_dalvik_text_to_vram(): boolean
-
-Draw the current `canvas_text` into VRAM using simple block glyph placeholders. Returns `true` if text was present and written.
-
-```js
-if (blit_dalvik_text_to_vram()) {
-  // switch render mode to VRAM
-}
-```
-
-## Full scripted example
-
-```js
-async function runHelloApk() {
-  const res = await fetch('/hello.apk');
+async function openCounter() {
+  const res = await fetch('/counter.apk');
   const bytes = new Uint8Array(await res.arrayBuffer());
 
   if (!load_apk(bytes)) return;
-  const info = JSON.parse(get_apk_info());
-  console.log('Loaded:', info.package, info.activity);
+  console.log(JSON.parse(get_apk_info()).package); // "com.neko.counter"
 
-  if (!launch_apk()) return;
-  const steps = run_dalvik_batch(50_000);
+  launch_apk();
+  let ui = JSON.parse(apk_ui());
+  console.log(ui.title, ui.root);
 
-  const logs = get_dalvik_logs();
-  console.log(`steps=${steps} logs=`);
-  console.log(logs);
+  // Click a view by the handle `h` from the view tree
+  const findButton = (n) =>
+    n.k === 'button' && n.text === 'Tap +1' ? n : (n.c ?? []).map(findButton).find(Boolean);
+  const inc = findButton(ui.root);
+  ui = JSON.parse(apk_click(inc.h));
 
-  blit_dalvik_text_to_vram();
+  console.log(get_dalvik_logs());
 }
 ```
 
-## Touch forwarding via dalvik_touch
-
-The browser UI forwards canvas mouse/touch events to both the ARM CPU MMIO registers and the HLE APK host:
-
-```js
-canvas.addEventListener('mousedown', (e) => {
-  const [x, y] = canvasCoords(e);
-  send_touch_event(x, y, true); // ARM CPU
-  dalvik_touch(x, y, true);     // HLE VM
-});
-```
-
-APK code calling `getLastTouchX()`, `getLastTouchY()`, or `isTouchDown()` reads the last values forwarded via `dalvik_touch`.
+Each event export (`apk_click`, `apk_input`, `apk_back`, `apk_dialog`) returns the new UI JSON, or `{"error": "..."}` if the event failed.
 
 ## Related pages
 
-See [Supported APKs](/android/supported-apks) for compatibility requirements and [Build Test APK](/android/build-test-apk) for how to build a fixture from source.
+See [Supported APKs](/android/supported-apks) for compatibility and limits, and [Build test APK](/android/build-test-apk) for how to build an APK from source.
