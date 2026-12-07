@@ -5,85 +5,48 @@ sidebarTitle: "Dalvik Opcodes"
 description: "Every Dalvik opcode NekoDroid's APK HLE interpreter implements, with hex values and behavior notes, plus how HLE stubs and unimplemented opcodes behave."
 ---
 
-NekoDroid's APK HLE layer parses `classes.dex` and interprets Dalvik bytecode with stubbed framework calls. It does not boot Android. This page lists every opcode the interpreter implements. Opcodes outside this set halt the VM.
+NekoDroid's APK player interprets the app's Dalvik bytecode and handles framework calls with high-level emulation (HLE). It does not boot Android. This page lists the opcode ranges the interpreter implements and how it handles the few it does not.
 
 ## Opcode table
 
-| Hex | Mnemonic | Description |
+The interpreter covers the standard Dalvik instruction set, grouped here by range.
+
+| Hex | Mnemonics | Notes |
 | --- | --- | --- |
-| `0x00` | `nop` | No operation |
-| `0x01` | `move` | Copy register value (8-bit registers) |
-| `0x02` | `move/from16` | Copy register value (16-bit source) |
-| `0x03` | `move/16` | Copy register value (16-bit both) |
-| `0x07` | `move-object` | Copy object reference (8-bit) |
-| `0x08` | `move-object/from16` | Copy object reference (16-bit source) |
-| `0x0A` | `move-result` | Copy method return value (integer) |
-| `0x0C` | `move-result-object` | Copy method return value (object) |
-| `0x0E` | `return-void` | Return from void method |
-| `0x0F` | `return` | Return 32-bit value from method |
-| `0x11` | `return-object` | Return object reference from method |
-| `0x12` | `const/4` | Load 4-bit signed constant into register |
-| `0x13` | `const/16` | Load 16-bit signed constant into register |
-| `0x14` | `const` | Load 32-bit signed constant into register |
-| `0x15` | `const/high16` | Load 16-bit constant into upper half of register |
-| `0x1A` | `const-string` | Load string reference into register |
-| `0x1B` | `const-string/jumbo` | Load large string reference into register |
-| `0x1F` | `check-cast` | Runtime type check (soft no-op in HLE) |
-| `0x21` | `array-length` | Store array length into register |
-| `0x22` | `new-instance` | Allocate new object instance |
-| `0x23` | `new-array` | Allocate new array of given length |
-| `0x28` | `goto` | Unconditional branch (8-bit offset) |
-| `0x29` | `goto/16` | Unconditional branch (16-bit offset) |
-| `0x32` | `if-eq` | Branch if two registers are equal |
-| `0x33` | `if-ne` | Branch if two registers are not equal |
-| `0x34` | `if-lt` | Branch if first register is less than second |
-| `0x35` | `if-ge` | Branch if first register is greater than or equal to second |
-| `0x36` | `if-gt` | Branch if first register is greater than second |
-| `0x37` | `if-le` | Branch if first register is less than or equal to second |
-| `0x38` | `if-eqz` | Branch if register is equal to zero |
-| `0x39` | `if-nez` | Branch if register is not equal to zero |
-| `0x44` | `aget` | Read array element into register |
-| `0x4B` | `aput` | Write register value into array element |
-| `0x54` | `iget-object` | Read instance object field (returns null object) |
-| `0x5B` | `iput-object` | Write instance object field (no-op) |
-| `0x62` | `sget-object` | Read static object field (returns stub PrintStream for System.out) |
-| `0x69` | `sput-object` | Write static object field (no-op) |
-| `0x6E` | `invoke-virtual` | Invoke virtual method |
-| `0x6F` | `invoke-super` | Invoke superclass method |
-| `0x70` | `invoke-direct` | Invoke direct (private/constructor) method |
-| `0x71` | `invoke-static` | Invoke static method |
-| `0x72` | `invoke-interface` | Invoke interface method |
-| `0x90` | `add-int` | Integer addition: `vA = vB + vC` |
-| `0x91` | `sub-int` | Integer subtraction: `vA = vB - vC` |
-| `0x92` | `mul-int` | Integer multiplication: `vA = vB * vC` |
-| `0xB0` | `add-int/2addr` | Integer addition in-place: `vA = vA + vB` |
-| `0xB1` | `sub-int/2addr` | Integer subtraction in-place: `vA = vA - vB` |
-| `0xB2` | `mul-int/2addr` | Integer multiplication in-place: `vA = vA * vB` |
+| `0x00` | `nop` | |
+| `0x01` to `0x0D` | `move*`, `move-wide*`, `move-object*`, `move-result*`, `move-exception` | |
+| `0x0E` to `0x11` | `return-void`, `return`, `return-wide`, `return-object` | |
+| `0x12` to `0x1C` | `const*`, `const-wide*`, `const-string*`, `const-class` | |
+| `0x1D` / `0x1E` | `monitor-enter` / `monitor-exit` | No-op. The interpreter is single-threaded. |
+| `0x1F` / `0x20` | `check-cast` / `instance-of` | |
+| `0x21` to `0x26` | `array-length`, `new-instance`, `new-array`, `filled-new-array*`, `fill-array-data` | |
+| `0x27` | `throw` | Exceptions unwind to matching `try`/`catch` handlers. |
+| `0x28` to `0x2C` | `goto*`, `packed-switch`, `sparse-switch` | |
+| `0x2D` to `0x31` | `cmpl-float`, `cmpg-float`, `cmpl-double`, `cmpg-double`, `cmp-long` | |
+| `0x32` to `0x3D` | `if-*`, `if-*z` | |
+| `0x44` to `0x51` | `aget*` / `aput*` | All element types |
+| `0x52` to `0x5F` | `iget*` / `iput*` | Instance fields are stored |
+| `0x60` to `0x6D` | `sget*` / `sput*` | Static fields are stored |
+| `0x6E` to `0x72` | `invoke-virtual`, `invoke-super`, `invoke-direct`, `invoke-static`, `invoke-interface` | Framework methods go to HLE implementations |
+| `0x74` to `0x78` | `invoke-*/range` | |
+| `0x7B` to `0x8F` | Unary operations and conversions | `neg-*`, `not-*`, `int-to-*`, `long-to-*`, `float-to-*`, `double-to-*` |
+| `0x90` to `0xAF` | Binary operations | `int`, `long`, `float`, and `double` arithmetic, bitwise, and shift operations |
+| `0xB0` to `0xCF` | Binary operations, `/2addr` forms | |
+| `0xD0` to `0xE2` | Binary operations with `lit16` and `lit8` constants | |
+| `0xFE` / `0xFF` | `const-method-handle` / `const-method-type` | Load `null` |
 
-## HLE stub behavior
-
-Some opcodes are implemented as stubs sufficient for `testdata/hello.apk`:
+## Unsupported opcodes
 
 | Opcode | Behavior |
 | --- | --- |
-| `check-cast` | Soft no-op. Object passes through without type verification. |
-| `iget-object` | Always returns `Obj(0)` (null). Instance fields are not stored. |
-| `sget-object` | Returns a dummy `Ljava/io/PrintStream;` instance so `System.out.println` routes to the HLE log. |
-| `iput-object` / `sput-object` | No-op store. |
-| `invoke-*` | First tries HLE host stubs (`Log`, `println`, `canvas text`, `TextView.setText`, `getLastTouchX/Y`, `isTouchDown`). Falls back to DEX-encoded methods. Unknown native/framework methods succeed silently and return `Int(0)`. |
-| `aget` | Invalid array or out-of-range reads return `Int(0)` instead of throwing. |
+| `0xFA` to `0xFD` (`invoke-polymorphic`, `invoke-custom` and their `/range` forms) | Throw `java.lang.UnsupportedOperationException`, which the app can catch |
+| Unused opcode values | Stop the current event with `illegal opcode 0xNN in <class>-><method>` |
 
-## Unimplemented opcode behavior
+A session that runs more than 5,000,000 instructions in total stops with `Application Not Responding: instruction budget exhausted (infinite loop?)`.
 
-When the interpreter encounters an opcode not in the table:
+## Framework calls
 
-1. Sets `halted = true`
-2. Records `halt_reason`: `unimplemented opcode 0xNN at pc=M`
-3. Returns `AndroidError::UnimplementedOpcode { op, pc }`
-4. The Wasm wrappers swallow the error: `run_dalvik_batch` returns `0` and `step_dalvik` returns `false`
-5. The halt reason is not written to HLE logs. Check `get_apk_info()` for `"halted": true`
-
-Play Store APKs, multidex files, JNI `.so` libraries, and apps using unimplemented opcodes will hit this halt path.
+When `invoke-*` targets a class from the Android framework, `java.*`, or a bundled library such as AndroidX or Kotlin, the APK player runs a Rust implementation instead of bytecode. Methods it does not implement return a dummy value and log `unsupported API stubbed`. See [Supported APKs](/android/supported-apks#framework-coverage) for the covered areas.
 
 ## External references
 

@@ -5,115 +5,77 @@ sidebarTitle: "Build Test APK"
 description: "Build minimal Android APKs for NekoDroid. Regenerate fixtures from Rust, write Smali, assemble with smali, and package into ZIP."
 ---
 
-NekoDroid ships with built-in test fixtures written in pure Rust, but you can also author your own APKs from Smali. This page shows how to regenerate the committed fixtures using `cargo test`, how to write a minimal Smali program, and how to package it into a ZIP that the HLE interpreter can load.
+The test APKs in `testdata/apks/` are built from Java sources with the standard Android SDK tools. This page shows how to rebuild them and how to add your own test app.
 
-## Regenerate fixtures with cargo test
+## Prerequisites
 
-Run the in-tree test to rebuild `testdata/hello.apk`, `testdata/hello_println.dex`, and `testdata/bad.apk`:
+- The Android SDK with at least one `build-tools` version and an `android-3x` platform that contains `android.jar`
+- A JDK with `javac`. The script uses Android Studio's bundled JBR when it is installed at `C:\Program Files\Android\Android Studio\jbr`.
+- Windows PowerShell. The build script calls `aapt2.exe` and `d8.bat`.
 
-```bash
-cargo test --lib write_fixtures_to_testdata
+The script finds the SDK through `ANDROID_HOME`, or `%LOCALAPPDATA%\Android\Sdk` when `ANDROID_HOME` is not set.
+
+## Rebuild a test APK
+
+Pass the name of a folder under `testapps/`:
+
+```powershell
+powershell -File testapps/build-apk.ps1 counter
+powershell -File testapps/build-apk.ps1 world
 ```
 
-This calls `fixture::build_hello_apk()` and writes bytes to `testdata/`. The `hello.apk` fixture contains:
+The script:
 
-- `classes.dex` with a single class `Lcom/nekodroid/Hello;`
-- A text `AndroidManifest.xml` with package `com.nekodroid` and activity `Lcom/nekodroid/Hello;`
-- No native libraries or resources
+1. Compiles and links the app's resources and `AndroidManifest.xml` with `aapt2` (min SDK 24, target SDK 34). This produces the binary manifest and `resources.arsc` the APK player needs.
+2. Compiles the Java sources with `javac --release 8` against `android.jar`.
+3. Converts the classes to DEX with `d8`.
+4. Adds the DEX files to the APK and writes it to `testapps/out/<name>.apk`.
 
-The `bad.apk` fixture is exactly the bytes `b"not-an-apk"` and is used to verify error handling.
+`testapps/out/` is gitignored. The committed copies live in `testdata/apks/`.
 
-You do not need Android Studio, Gradle, or the Android SDK to rebuild these fixtures. Everything is generated in pure Rust inside `src/android/fixture.rs`.
+## Add your own test app
 
-## Author a minimal Smali program
-
-If you prefer human-readable Dalvik assembly, use [smali](https://github.com/JesusFreke/smali) to assemble `.smali` into `.dex` or `.apk`.
-
-### Step 1: Write Hello.smali
-
-Create a file with this source. It loads a string constant, invokes the HLE `println` stub, and returns.
-
-```smali
-.class public Lcom/nekodroid/Hello;
-.super Ljava/lang/Object;
-
-.method public static main([Ljava/lang/String;)V
-    .registers 2
-
-    const-string v0, "Hello from NekoDroid"
-
-    invoke-static {v0}, Lnekodroid/Hle;->println(Ljava/lang/String;)V
-
-    return-void
-.end method
-```
-
-### Step 2: Assemble with smali
-
-Install smali and run:
-
-```bash
-java -jar smali.jar assemble Hello.smali -o classes.dex
-```
-
-This produces a `classes.dex` file with the compiled bytecode.
-
-### Step 3: Package into an APK
-
-An APK is a ZIP file with a specific layout. Package it with any ZIP tool:
-
-```bash
-zip hello.apk classes.dex
-```
-
-For NekoDroid to read the package name and launcher activity, add a minimal text `AndroidManifest.xml`:
+Create a folder under `testapps/` with the same layout as `testapps/counter`:
 
 ```text
-#nekodroid-manifest
-package=com.nekodroid
-activity=Lcom/nekodroid/Hello;
+testapps/myapp/
+  AndroidManifest.xml
+  res/layout/activity_main.xml
+  res/values/strings.xml
+  src/com/example/myapp/MainActivity.java
 ```
 
-Then include it in the ZIP:
+The manifest must declare a launcher activity:
 
-```bash
-zip hello.apk classes.dex AndroidManifest.xml
+```xml
+<activity android:name=".MainActivity" android:exported="true">
+    <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+    </intent-filter>
+</activity>
 ```
 
-Do not add `META-INF`, `resources.arsc`, or `lib/` directories. NekoDroid ignores them, and they add size toward the 32 MiB upload cap.
+If `res/drawable/ic_launcher.png` is missing, the script generates a placeholder icon. Build with `powershell -File testapps/build-apk.ps1 myapp`.
 
-## Keep bytecode within MVP opcodes
+To use AndroidX classes without bundling the real libraries, `testapps/world` includes minimal stand-in classes under `src/androidx/`. The APK player never runs those classes. It handles their methods with its own framework implementation.
 
-To run in the HLE interpreter, follow these guidelines:
-
-1. Use only integer arithmetic: `add-int`, `sub-int`, `mul-int`, and their `/2addr` variants.
-2. Avoid exceptions. Control flow is limited to `if-*`, `goto`, and method calls.
-3. Keep arrays one-dimensional. `new-array`, `array-length`, `aget`, and `aput` work.
-4. Invoke only HLE stubs or methods you define. Framework calls outside the stub list return `0` silently.
-5. Model arithmetic tests after the in-tree `build_arith_dex` fixture pattern:
-
-```smali
-    const/4 v0, 0x2
-    const/4 v1, 0x3
-    add-int/2addr v0, v1
-    invoke-static {v0}, Lnekodroid/Hle;->printInt(I)V
-    return-void
-```
-
-This computes `2 + 3 = 5` and logs `5`.
+Keep to the framework areas listed in [Supported APKs](/android/supported-apks#framework-coverage). Watch the log for `unsupported API stubbed` lines when you try new APIs.
 
 ## Verify in the browser
 
-After packaging, start the dev server and test:
-
 ```bash
-wasm-pack build --target web
+npm run build:wasm
 npm run dev
 ```
 
-Open `http://localhost:5173`, click **Load APK**, select your file, then click **Run APK (HLE)**. Check the logcat panel for output. If the system log says "HLE Dalvik ran 0 steps" and the panel is empty, the VM likely hit an unimplemented opcode. Disassemble your DEX with `baksmali` and compare every instruction against the [supported opcodes](/android/supported-apks#mvp-dalvik-opcodes).
+Open `http://localhost:5173`, click **Load APK**, and select your APK. The phone frame should show your layout. Check the `apk-logcat` panel for your `Log` output.
+
+## Legacy Rust fixtures
+
+`cargo test --lib write_fixtures_to_testdata` still regenerates `testdata/hello.apk`, `testdata/hello_println.dex`, and `testdata/bad.apk` for the Rust unit tests. `hello.apk` uses a text manifest, so the APK player rejects it. `bad.apk` is intentionally corrupt and covers the load error path.
 
 ## Related pages
 
-- [Run an APK](/android/run-apk): Load and launch APKs in the browser
-- [Supported APKs](/android/supported-apks): Compatibility requirements and HLE stubs
+- [Run an APK](/android/run-apk): Open an APK in the browser
+- [Supported APKs](/android/supported-apks): Compatibility requirements and limits

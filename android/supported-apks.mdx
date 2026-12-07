@@ -5,110 +5,92 @@ description: "Check which Android APKs work in NekoDroid. Review single-DEX, 32 
 sidebarTitle: "Supported APKs"
 ---
 
-NekoDroid's APK runner uses constrained high-level emulation (HLE) of Dalvik bytecode, not a full Android OS. This page lists what an APK must look like to run, which framework methods are stubbed, and which Android features are out of scope.
+NekoDroid's APK player uses high-level emulation (HLE): it interprets the app's Dalvik bytecode and implements a subset of the Android framework in Rust. It does not boot an Android system image. This page lists what an APK must contain to load, which APKs are tested, which framework areas work, and what is out of reach.
 
 ## APK requirements checklist
 
 | Requirement | Details |
 | --- | --- |
-| Single `classes.dex` | Multidex is not supported. Only one DEX file inside the APK ZIP is read. |
-| No JNI or native `.so` libraries | Native code never runs. Calls to `native` methods return `0` silently. |
-| Entry point | The launcher class must have `main` or `onCreate`. `main` receives a null `String[]`. `onCreate` receives a fresh instance and no `Bundle`. |
-| MVP opcodes only | Bytecode must use only opcodes from the [MVP Dalvik opcodes](#mvp-dalvik-opcodes) list. Unimplemented opcodes halt the VM. |
-| Framework calls | Only stubbed HLE methods produce output. Other framework calls return `0` silently. |
+| ZIP with a `PK` header | Anything else is rejected with `not an APK (missing PK header)`. |
+| At least one DEX file | `classes.dex` plus any `classes2.dex`, `classes3.dex`, and so on are loaded. |
+| Binary `AndroidManifest.xml` | The manifest must be compiled binary XML, as produced by `aapt2` or a normal Gradle build. Text manifests fail with `not a binary XML document`. |
+| Launcher activity | The manifest must declare an activity with the `MAIN` action and `LAUNCHER` category. |
+| `resources.arsc` | Optional, but needed for layouts, strings, colors, and drawables referenced by resource ID. |
 | File size | 32 MiB maximum, enforced by both the web UI and `load_apk()`. |
 
-## MVP Dalvik opcodes
+## Tested APKs
 
-The following opcodes are implemented. Any opcode outside this set causes the VM to halt with `AndroidError::UnimplementedOpcode`. The halt reason is stored internally but not written to logs.
-
-| Opcode | Hex | Behavior |
-| --- | --- | --- |
-| `nop` | `0x00` | No operation |
-| `move` / `move/from16` / `move/16` | `0x01` / `0x02` / `0x03` | Register moves |
-| `move-object` / `move-object/from16` | `0x07` / `0x08` | Object reference moves |
-| `move-result` / `move-result-object` | `0x0a` / `0x0c` | Capture return values |
-| `return-void` / `return` / `return-object` | `0x0e` / `0x0f` / `0x11` | Method returns |
-| `const/4` / `const/16` / `const` / `const/high16` | `0x12` to `0x15` | Load integer constants |
-| `const-string` / `const-string/jumbo` | `0x1a` / `0x1b` | Load strings |
-| `check-cast` | `0x1f` | Soft check, keeps object as-is |
-| `array-length` / `new-array` | `0x21` / `0x23` | Array life |
-| `new-instance` | `0x22` | Allocate HLE object stub |
-| `goto` / `goto/16` | `0x28` / `0x29` | Unconditional branches |
-| `if-eq` / `if-ne` / `if-lt` / `if-ge` / `if-gt` / `if-le` | `0x32` to `0x37` | Conditional branches (register pairs) |
-| `if-eqz` / `if-nez` | `0x38` / `0x39` | Conditional branches (zero compare) |
-| `aget` / `aput` | `0x44` / `0x4b` | Array get and put |
-| `iget-object` / `iput-object` | `0x54` / `0x5b` | Minimal stub: no-op or `null` |
-| `sget-object` / `sput-object` | `0x62` / `0x69` | Provides dummy `PrintStream` for `System.out` |
-| `invoke-virtual` / `invoke-super` / `invoke-direct` / `invoke-static` / `invoke-interface` | `0x6e` to `0x72` | Method calls with HLE interception |
-| `add-int` / `sub-int` / `mul-int` | `0x90` to `0x92` | 32-bit integer arithmetic |
-| `add-int/2addr` / `sub-int/2addr` / `mul-int/2addr` | `0xb0` to `0xb2` | Two-address arithmetic |
-
-If an unsupported opcode executes, `run_dalvik_batch` returns `0` for that batch and `get_apk_info()` shows `"halted": true`.
-
-## Stubbed HLE framework methods
-
-When the interpreter reaches `invoke-*`, it checks `HleHost::try_invoke` before searching the DEX file. The following methods are stubbed:
-
-| Class | Method | Behavior |
-| --- | --- | --- |
-| `Landroid/util/Log;` | Any method (e.g. `d`, `i`, `w`, `e`) | Logs `[tag] msg` with tag defaulting to `App`, and appends to `canvas_text` |
-| `Ljava/io/PrintStream;` | `println(String)` | Logs string to output buffer |
-| `Lnekodroid/Hle;` | `println(String)` | Same as PrintStream |
-| `Lnekodroid/Hle;` | `printInt(int)` | Converts to string and logs |
-| `*TextView*` | `setText(String)` | Sets `canvas_text` and logs the message |
-| Any class | `<init>` | No-op, returns `0` |
-| Any class | `setContentView` / `setTitle` | No-op, returns `0` |
-| Touch helpers | `getLastTouchX` / `getLastTouchY` / `isTouchDown` | Returns last forwarded touch state from `dalvik_touch` |
-
-If a method is not in the HLE table and no matching DEX-encoded method exists, the call returns `Value::Int(0)` as a safe fallback.
-
-## Manifest parsing
-
-| Manifest format | What NekoDroid extracts |
+| APK | What it exercises |
 | --- | --- |
-| Text starting with `#nekodroid-manifest` or `package=` | `package=` and `activity=` lines (used by test fixtures) |
-| Binary AXML (standard Android builds) | Best-effort package name only |
-| Missing or unreadable | Package guessed from first DEX class; activity is first class containing `Hello`, `Main`, or `Activity`, otherwise the first class |
+| `testdata/apks/counter.apk` | Buttons, a text field, a checkbox, text color changes, a toast, and a second activity started with an `Intent` and extras. **Back** returns to the first activity. |
+| `testdata/apks/world.apk` | An `AppCompatActivity` that calls `ViewCompat` and `EdgeToEdge` and hosts a fragment with `FragmentTransaction.replace().commit()`. |
 
-## Unsupported features
+The sources for both live in `testapps/counter` and `testapps/world`. See [Build test APK](/android/build-test-apk) to rebuild them.
 
-These are explicitly out of scope:
+## Framework coverage
 
-| Feature | Reason |
+The APK player implements these areas of the Android framework:
+
+| Area | What works |
 | --- | --- |
-| Play Store apps | Require full ART, zygote, and Google services |
-| Multidex (`classes2.dex`, etc.) | Only `classes.dex` is scanned |
-| JNI / native `.so` libraries | No native loader or ARM syscall ABI |
-| Full ART JIT / AOT | Only a register-based interpreter runs |
-| SurfaceFlinger / hardware acceleration | Canvas drawing is limited to bitmap text blit |
-| Binder / IPC | Binder is stubbed |
-| Reflection, classloaders, exceptions | Not implemented in MVP interpreter |
-| Floating-point opcodes | Only integer arithmetic is supported |
+| Activities | Lifecycle callbacks, `setContentView`, `startActivity`, `startActivityForResult`, `finish`, intents with extras |
+| Views | Layout inflation from binary XML, `findViewById`, click and text-change listeners, adding and removing views |
+| Widgets | Text, buttons, image buttons, images, text fields, checkboxes, switches, radio buttons, seek and progress bars, scroll views, lists, toolbars, and WebView |
+| Layouts | Linear, frame, relative, and constraint layouts |
+| UI feedback | Toasts and dialogs, including `AlertDialog` builders with buttons and list items |
+| App services | Logcat (`android.util.Log`), `Handler` posts and delayed posts, `SharedPreferences`, common `getSystemService` names, `getWindow().getDecorView()` |
+| Resources and files | Strings, colors, drawables, `Resources.getXml` as a pull parser, and asset streams through `AssetManager.open` |
+| Java and other libraries | Common `java.lang` and `java.util` classes, `org.json`, `Uri.Builder`, `Class.forName` and `newInstance` |
+| Fragments | `FragmentTransaction.replace().commit()` creates the fragment, runs `onCreateView`, and adds its view |
+
+### Bundled AndroidX, Kotlin, and Play libraries
+
+Apps often ship their own copies of AndroidX, Kotlin, Material, Firebase, and Play libraries. The APK player does not interpret those bundled classes. Your app's classes that extend them, such as an `AppCompatActivity` subclass, still run, and their framework calls go to the HLE implementation.
+
+### Unimplemented framework calls
+
+When an app calls a method the APK player does not implement, the call returns a dummy value (zero, `null`, an empty string, or an empty collection) and the log shows one line per method:
+
+```text
+W/nekodroid: unsupported API stubbed: <class>.<method>
+```
+
+If the app depends on the real result, it may behave differently or throw later.
+
+## Limits
+
+| Limit | What happens |
+| --- | --- |
+| Not a full Android system | Only the framework subset above exists. There is no zygote, Binder, SurfaceFlinger, or ART. |
+| Jetpack Compose | Not drawn. The log notes it once and the screen stays blank unless the app also inflates a View. |
+| JNI and native `.so` libraries | Native code never runs. |
+| Play Services | Calls get a stub return value, not real behavior. |
+| Constraint layout | Views are positioned in document order, not by their constraints. |
+| WebView | Inline HTML renders in a sandboxed frame. An app that serves its own pages from `https://localhost` (for example a Capacitor app) only shows the URL, because NekoDroid does not host that asset server. |
+| `invoke-polymorphic` and `invoke-custom` | Throw `UnsupportedOperationException`. |
+| Instruction budget | A session that runs more than 5,000,000 Dalvik instructions stops with `Application Not Responding: instruction budget exhausted (infinite loop?)`. |
+| ARM path | APKs do not run on the emulated ARM CPU or the goldfish kernel. Those paths are separate. |
 
 ## Error behaviors
 
-**Missing PK header or corrupt ZIP**
+**Not a ZIP**
 
-If the file does not start with `PK`, `load_apk_bytes` returns `AndroidError::NotZip` and the UI reports "APK load failed".
+If the file does not start with `PK`, `load_apk()` returns `false` and logs `APK load failed: not an APK (missing PK header)`. `testdata/bad.apk` is intentionally corrupt and exercises this path.
 
-**Missing classes.dex**
+**Missing DEX or manifest**
 
-A valid ZIP with no DEX file returns `AndroidError::MissingDex`. The UI shows "APK load failed (see console)".
+A ZIP with no DEX file logs `APK has no classes.dex`. A ZIP with no manifest logs `APK has no manifest`. A manifest with no launcher activity logs `no launcher activity in <package>`.
 
-**Unimplemented opcode during execution**
+**Exception during launch**
 
-The VM sets `halted = true` and stores the reason internally. The batch stops, the UI reports "HLE Dalvik ran 0 steps", and the logcat panel shows only output from before the halt. Check `get_apk_info()` for `"halted": true`.
+If `onCreate` throws after `setContentView`, the screen stays visible and the error appears in the `error` field of `apk_ui()`. The phone frame shows it as a banner. If the activity throws before it has a view, `launch_apk()` returns `false`.
 
-**No entry method found**
+**Exception during an event**
 
-If the detected class has neither `main` nor `onCreate`, `launch_apk()` returns `false` and the UI logs "Launch failed".
-
-**bad.apk fixture**
-
-`testdata/bad.apk` is intentionally corrupt (`b"not-an-apk"`). It verifies that the error path returns quickly without panicking.
+If a click, text change, back press, or dialog action throws, the event export returns `{"error": "..."}` and the system log shows `APK event failed: ...`.
 
 ## Related pages
 
-- [Run an APK](/android/run-apk): Step-by-step browser UI guide
-- [Build Test APK](/android/build-test-apk): Build fixtures from Smali or Rust
+- [Run an APK](/android/run-apk): Open an APK in the browser
+- [Build test APK](/android/build-test-apk): Build an APK from source with the Android SDK
+- [Dalvik opcodes](/reference/dalvik-opcodes): Bytecode coverage

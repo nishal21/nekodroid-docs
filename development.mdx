@@ -80,11 +80,13 @@ After staging, run `git status` and confirm that `browser-droid/`, `pkg/`, journ
 | Directory | Contents |
 | --- | --- |
 | `src/` | Rust emulator core, Android HLE, and TypeScript UI |
-| `src/android/` | Dalvik interpreter, DEX parser, APK loader, HLE stubs |
+| `src/apkrt/` | APK player: DEX parser, Dalvik interpreter, manifest and resource parsers, framework HLE |
+| `src/android/` | Earlier MVP Dalvik interpreter and fixture generator, used by unit tests |
 | `src/cpu/` | ARM/Thumb CPU core with fetch-decode-execute |
 | `src/memory/` | MMU, memory map, and VRAM framebuffer |
 | `public/` | Static assets and host headers |
-| `testdata/` | `hello.apk` and related fixtures |
+| `testdata/` | Test APKs in `testdata/apks/`, plus `hello.apk` and related Rust fixtures |
+| `testapps/` | Java sources and `build-apk.ps1` for the test APKs |
 | `docs/` | `SUPPORTED_APKS.md`, `OPCODE_MVP.md`, `REFERENCES.md` |
 | `examples/hello-apk/` | Notes for rebuilding fixtures |
 
