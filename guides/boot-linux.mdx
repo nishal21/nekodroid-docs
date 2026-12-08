@@ -8,7 +8,7 @@ description: "Upload a zImage and initrd to NekoDroid, boot the ARM kernel throu
 NekoDroid can boot a real compressed Linux zImage through an ATAG-compliant boot path. You upload a kernel and optional initramfs from the browser, the emulator sets up the machine tags, and then the ARM CPU begins executing kernel decompression code. This page walks through the upload process, explains what happens under the hood, and describes the current limitations.
 
 <Warning>
-  Linux boot support is experimental. A goldfish 3.4 zImage boots to a minimal test initramfs in the optional kernel trace test, but busybox, bionic and Android userspace do not run yet because Thumb-2 and VFP support are missing. Other kernel images may stop earlier. Use a known-good goldfish zImage for the best results.
+  Linux boot support is experimental. A goldfish 3.4 zImage boots to a minimal test initramfs in the optional kernel trace test. Busybox, bionic and Android userspace do not run yet because Thumb-2 and VFP support are missing. Other kernel images may stop earlier. Use a known-good goldfish zImage for the best results.
 </Warning>
 
 <Steps>
@@ -48,7 +48,7 @@ When you click **BOOT LINUX**, the emulator performs the following setup based o
    - `ATAG_INITRD2` if an initrd was provided (loaded at `0x00800000`)
    - `ATAG_CMDLINE` with `console=ttyS0 earlyprintk keep_bootcon root=/dev/ram0 rdinit=/bin/sh`
 3. **CPU state**: Sets `R0 = 0`, `R1 = machine_id`, `R2 = 0x100` (ATAG pointer), and `PC = 0x10000` (the zImage load address)
-4. **MMU**: When a page-table base points outside RAM, or a translation fault hits an in-RAM address while the kernel still runs below `0xC0000000` (and not in User mode), the emulator falls back to an identity mapping so early boot can enable the MMU. After that, translation faults raise real prefetch and data aborts.
+4. **MMU**: The emulator falls back to an identity mapping so early boot can enable the MMU. It does this when a page-table base points outside RAM, or when a translation fault hits an in-RAM address while the kernel still runs below `0xC0000000` (and not in User mode). After that, translation faults raise real prefetch and data aborts.
 
 After setup, you must click **Run** to start execution. The CPU decompresses the kernel (you may see `Uncompressing Linux...` in the console from earlyprintk) and eventually jumps to the decompressed kernel entry.
 
@@ -106,7 +106,7 @@ These tests use 256 MB RAM and a Cortex-A9 MIDR (`0x410FC090`) so the kernel `__
   </Accordion>
 
   <Accordion title="Device drivers">
-    The goldfish platform bus announces only `goldfish_tty`. The goldfish interrupt controller and timer are emulated, but goldfish RTC, events, framebuffer, audio, NAND and pipe devices are not on the bus yet, and block devices and networking are missing. Without a root image, a 3.4 kernel can log a Yaffs Oops: that is a bug in the 3.4 kernel itself, not an emulation fault.
+    The goldfish platform bus announces only `goldfish_tty`. The emulator implements the goldfish interrupt controller and timer. Goldfish RTC, events, framebuffer, audio, NAND and pipe devices are not on the bus yet, and block devices and networking are missing. Without a root image, a 3.4 kernel can log a Yaffs Oops: that is a bug in the 3.4 kernel itself, not an emulation fault.
   </Accordion>
 
   <Accordion title="Instruction set">
