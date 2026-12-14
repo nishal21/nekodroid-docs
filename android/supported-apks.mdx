@@ -1,7 +1,7 @@
 ---
 icon: "list-checks"
 title: "Supported APKs"
-description: "Check which Android APKs work in NekoDroid. Review single-DEX, 32 MiB cap, stubbed framework methods, MVP opcodes, and unsupported features."
+description: "Check which Android APKs work in NekoDroid. Review single-DEX, 512 MiB cap, stubbed framework methods, MVP opcodes, and unsupported features."
 sidebarTitle: "Supported APKs"
 ---
 
@@ -16,7 +16,7 @@ NekoDroid's APK player uses high-level emulation (HLE): it interprets the app's 
 | Binary `AndroidManifest.xml` | The manifest must be compiled binary XML, as produced by `aapt2` or a normal Gradle build. Text manifests fail with `not a binary XML document`. |
 | Launcher activity | The manifest must declare an activity with the `MAIN` action and `LAUNCHER` category. |
 | `resources.arsc` | Optional, but needed for layouts, strings, colors, and drawables referenced by resource ID. |
-| File size | 32 MiB maximum, enforced by both the web UI and `load_apk()`. |
+| File size | 512 MiB maximum, enforced by both the web UI and `load_apk()`. Larger files exhaust the browser tab's Wasm memory. |
 
 ## Tested APKs
 
@@ -62,11 +62,12 @@ If the app depends on the real result, it may behave differently or throw later.
 | Limit | What happens |
 | --- | --- |
 | Not a full Android system | Only the framework subset above exists. There is no zygote, Binder, SurfaceFlinger, or ART. |
-| Jetpack Compose | Not drawn. The log notes it once and the screen stays blank unless the app also inflates a View. |
+| Jetpack Compose | Partly drawn. `setContent` runs the composable once, and text, buttons, and text fields appear as plain views. This is not a recomposer: the app's real layout, images, and effects such as `LaunchedEffect` are not reproduced. |
 | JNI and native `.so` libraries | Native code never runs. |
 | Play Services | Calls get a stub return value, not real behavior. |
 | Constraint layout | Views are positioned in document order, not by their constraints. |
-| WebView | Inline HTML renders in a sandboxed frame. An app that serves its own pages from `https://localhost` (for example a Capacitor app) only shows the URL, because NekoDroid does not host that asset server. |
+| WebView | Inline HTML and pages bundled in the APK render in a frame that fills the phone. `file:///android_asset/` URLs read from the APK's `assets/` folder. `https://localhost`, `capacitor://`, and a Capacitor `server.hostname` serve the site in `assets/public`, and its scripts, images, and stylesheets come from the APK. `addJavascriptInterface` objects return `null`, so Capacitor plugins and other calls into Java do not run. The app's own service worker does not run. |
+| Network from WebView pages | Under `npm run dev`, the frame's `fetch` and XHR requests to public `http` and `https` URLs go through the Vite dev server at `/__neko_net`. It refuses localhost, private, and link-local addresses. A static build has no proxy, so the browser may block those requests. Network calls from the app's Dalvik code, such as OkHttp, are not real requests. |
 | `invoke-polymorphic` and `invoke-custom` | Throw `UnsupportedOperationException`. |
 | Instruction budget | A session that runs more than 5,000,000 Dalvik instructions stops with `Application Not Responding: instruction budget exhausted (infinite loop?)`. |
 | ARM path | APKs do not run on the emulated ARM CPU or the goldfish kernel. Those paths are separate. |

@@ -22,7 +22,7 @@ In the **APK PLAYER** section, click **Load APK** and select a file. You can als
 - `testdata/apks/counter.apk`: a counter with buttons, a text field, a checkbox, a toast, and a second activity
 - `testdata/apks/world.apk`: an `AppCompatActivity` that hosts a fragment
 
-Files larger than 32 MiB are rejected by both the web UI and `load_apk()`.
+Files larger than 512 MiB are rejected by both the web UI and `load_apk()`.
 
 ### 2) Use the app
 
@@ -48,6 +48,7 @@ The system log also shows the `get_apk_info()` JSON for the APK, with its packag
 - If the APK calls a framework method that NekoDroid does not implement, the log shows a `W/nekodroid: unsupported API stubbed: ...` line and the call returns a dummy value.
 - If `onCreate` throws after `setContentView`, the phone frame keeps the screen and shows the error as a banner above whatever views exist.
 - If the activity fails before it has a view, the system log shows `Launch failed for <file name>`.
+- If the app still behaves like an older build after you run `npm run build:wasm`, hard-reload the page. An open tab keeps the previous Wasm module.
 
 ## How the APK player works
 

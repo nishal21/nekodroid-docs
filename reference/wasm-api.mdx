@@ -47,7 +47,7 @@ Functions that need the ARM CPU return `false`, `0`, or empty values when it is 
 | `send_key_event(keycode, is_down)` | `void` | No-op |
 | `get_audio_ctrl()` | `number` | `0` |
 | `get_audio_freq()` | `number` | `0` |
-| `load_apk(bytes)` | `boolean` | Rejects files over 32 MiB |
+| `load_apk(bytes)` | `boolean` | Rejects files over 512 MiB |
 | `get_apk_info()` | `string` (JSON) | `{"error":"no apk loaded"}` |
 | `launch_apk()` | `boolean` | `false` |
 | `step_dalvik()` | `boolean` | `false` |
@@ -58,6 +58,7 @@ Functions that need the ARM CPU return `false`, `0`, or empty values when it is 
 | `apk_back()` | `string` (JSON) | `{"error":"no APK loaded"}` |
 | `apk_dialog(obj, which, item)` | `string` (JSON) | `{"error":"no APK loaded"}` |
 | `apk_asset(path)` | `Uint8Array` | Empty array |
+| `apk_files(prefix)` | `string` (JSON) | `[]` |
 | `get_dalvik_logs()` | `string` | `""` |
 | `blit_dalvik_text_to_vram()` | `boolean` | `false` if no text or no CPU |
 | `dalvik_touch(x, y, is_down)` | `void` | Always a no-op |
@@ -174,7 +175,7 @@ load_custom_hex('e3a00005 e3a0100a e0802001');
 
 ### `load_rom(bytes: Uint8Array): boolean`
 
-Resets CPU, copies bytes to `0x8000`, resets cycle counter. For flat binaries from `arm-none-eabi-objcopy -O binary`. Returns `false` if CPU is uninitialized. There is no size cap for `load_rom`; the 32 MiB limit applies only to APK uploads through `load_apk`.
+Resets CPU, copies bytes to `0x8000`, resets cycle counter. For flat binaries from `arm-none-eabi-objcopy -O binary`. Returns `false` if CPU is uninitialized. There is no size cap for `load_rom`; the 512 MiB limit applies only to APK uploads through `load_apk`.
 
 ```typescript
 const bytes = new Uint8Array(await (await fetch('/demo.bin')).arrayBuffer());
@@ -262,7 +263,7 @@ The APK player parses the ZIP, loads its DEX files, binary manifest, and resourc
 
 ### `load_apk(apk_bytes: Uint8Array): boolean`
 
-Creates a new session, replacing any previous one. Returns `false` and logs `APK load failed: <reason>` when the APK cannot load. This happens for files over 32 MiB (33554432 bytes), files without a `PK` header, files without a DEX file or manifest, a manifest that is not binary XML, or a manifest with no launcher activity.
+Creates a new session, replacing any previous one. Returns `false` and logs `APK load failed: <reason>` when the APK cannot load. This happens for files over 512 MiB (536870912 bytes), files without a `PK` header, files without a DEX file or manifest, a manifest that is not binary XML, or a manifest with no launcher activity.
 
 ### `get_apk_info(): string`
 
@@ -331,6 +332,10 @@ Acts on the dialog `obj` from `apk_ui().dialogs`. Pass `item` >= 0 to pick a lis
 ### `apk_asset(path: string): Uint8Array`
 
 Returns the bytes of a file inside the loaded APK, such as a drawable referenced by a view node. Returns an empty array if the file does not exist.
+
+### `apk_files(prefix: string): string`
+
+Returns a JSON array of the paths inside the loaded APK that start with `prefix`. For example, `apk_files('assets/public/')` lists a bundled web app's files. Returns `[]` if no APK is loaded.
 
 ### `get_dalvik_logs(): string`
 
