@@ -263,7 +263,7 @@ The APK player parses the ZIP, loads its DEX files, binary manifest, and resourc
 
 ### `load_apk(apk_bytes: Uint8Array): boolean`
 
-Creates a new session, replacing any previous one. Returns `false` and logs `APK load failed: <reason>` when the APK cannot load. This happens for files over 512 MiB (536870912 bytes), files without a `PK` header, files without a DEX file or manifest, a manifest that is not binary XML, or a manifest with no launcher activity.
+Creates a new session, replacing any previous one. Returns `false` and logs `APK load failed: <reason>` when the APK cannot load. Loading fails for files over 512 MiB (536870912 bytes) and files without a `PK` header. It also fails when the APK has no DEX file or manifest, the manifest is not binary XML, or the manifest has no launcher activity.
 
 ### `get_apk_info(): string`
 

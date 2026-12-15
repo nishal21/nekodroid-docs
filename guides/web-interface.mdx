@@ -61,13 +61,13 @@ The **ARMv7 CPU Debug** panel on the right contains execution controls and uploa
 
 ### Execution controls
 
-- **Step**: Execute one instruction and update the register grid
-- **Run 10**: Execute up to 10 instructions
-- **Run / Stop**: Toggle continuous execution
+- **Step**: Executes one instruction and updates the register grid
+- **Run 10**: Executes up to 10 instructions
+- **Run / Stop**: Toggles continuous execution
 
 ### Register grid
 
-Live view of `R0` through `R15` (with `SP`, `LR`, and `PC` labeled). Values are shown as 8-digit uppercase hex. Changed values flash briefly so you do not miss updates during bursts.
+Live view of `R0` through `R15` (with `SP`, `LR`, and `PC` labeled). The grid shows values as 8-digit uppercase hex. Changed values flash briefly so you do not miss updates during bursts.
 
 ### Flags row
 
@@ -103,11 +103,11 @@ The frontend listens on `document` so you do not need to focus any element. Arro
 | Escape | 27 |
 | Other keys | Standard `keyCode` value |
 
-Key events are deferred by one frame to guarantee the ARM CPU sees each key for at least one full batch.
+The frontend defers key events by one frame to make sure the ARM CPU sees each key for at least one full batch.
 
 ### Touch and mouse
 
-Events on the canvas are translated to framebuffer coordinates using `getBoundingClientRect()`.
+The frontend translates canvas events to framebuffer coordinates with `getBoundingClientRect()`.
 
 | Event | Behavior |
 | --- | --- |
